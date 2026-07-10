@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:s="using:SourceGit"
+             xmlns:terminal="using:SvcSystems.UI.Terminal"
              x:Class="SourceGit.App"
              Name="SourceGit"
              RequestedThemeVariant="Dark">
@@ -36,7 +37,7 @@
     <FluentTheme />
     <StyleInclude Source="avares://Avalonia.Controls.DataGrid/Themes/Fluent.xaml"/>
     <StyleInclude Source="avares://AvaloniaEdit/Themes/Fluent/AvaloniaEdit.xaml" />
-    <StyleInclude Source="avares://SvcSystems.UI.Terminal/Styles/Colors.axaml" />
+    <terminal:TerminalTheme />
     <StyleInclude Source="/Resources/Styles.axaml"/>
   </Application.Styles>
 
