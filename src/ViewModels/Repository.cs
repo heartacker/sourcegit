@@ -1653,27 +1653,48 @@ namespace SourceGit.ViewModels
             {
                 await Dispatcher.UIThread.InvokeAsync(() => _histories.IsLoading = true);
 
-                var builder = new StringBuilder();
-                builder
-                    .Append('-')
-                    .Append(Preferences.Instance.MaxHistoryCommits)
-                    .Append(' ');
-
-                if (_uiStates.FocusOnCurrentBranch)
+                var commits = new List<Models.Commit>();
+                try
                 {
-                    var upstream = await new Commands.QueryUpstreamOfCurrentBranch(FullPath)
+                    var builder = new StringBuilder();
+                    builder
+                        .Append('-')
+                        .Append(Preferences.Instance.MaxHistoryCommits)
+                        .Append(' ');
+
+                    if (_uiStates.FocusOnCurrentBranch)
+                    {
+                        var upstream = await new Commands.QueryUpstreamOfCurrentBranch(FullPath)
+                            .GetResultAsync()
+                            .ConfigureAwait(false);
+                        builder.Append(_uiStates.BuildHistoryParams_FocusOnCurrentBranchMode(upstream));
+                    }
+                    else
+                    {
+                        builder.Append(_uiStates.BuildHistoryParams_NormalMode(GitDir));
+                    }
+
+                    commits = await new Commands.QueryCommits(FullPath, builder.ToString())
                         .GetResultAsync()
                         .ConfigureAwait(false);
-                    builder.Append(_uiStates.BuildHistoryParams_FocusOnCurrentBranchMode(upstream));
                 }
-                else
+                catch (Exception e)
                 {
-                    builder.Append(_uiStates.BuildHistoryParams_NormalMode(GitDir));
-                }
+                    // Make sure the loading state is always cleared and the previously
+                    // loaded commits are kept, otherwise the history page stays blank
+                    // and unresponsive until a successful reload happens.
+                    Models.Notification.Send(FullPath, $"Failed to query commits. Reason: {e.Message}", true);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (token.IsCancellationRequested)
+                            return;
 
-                var commits = await new Commands.QueryCommits(FullPath, builder.ToString())
-                    .GetResultAsync()
-                    .ConfigureAwait(false);
+                        if (_histories != null)
+                            _histories.IsLoading = false;
+                    });
+
+                    return;
+                }
 
                 var merged = new HashSet<string>();
                 foreach (var c in commits)
