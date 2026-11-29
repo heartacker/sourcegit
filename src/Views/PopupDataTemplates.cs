@@ -1,4 +1,7 @@
-﻿using Avalonia.Controls;
+using System;
+
+using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.VisualTree;
@@ -15,6 +18,13 @@ namespace SourceGit.Views
         public Control Build(object param)
         {
             var control = ControlExtensions.CreateFromViewModels(param);
+            if (control == null)
+            {
+                // Defensive: CreateFromViewModels already degrades to an error control,
+                // but never throw from here - this runs inside the Avalonia layout pass
+                // where an unhandled exception fail-fasts NativeAOT builds (0xC0000409).
+                control = new TextBlock() { Text = "Failed to build popup view", Margin = new Thickness(16) };
+            }
 
             control.Loaded += (o, e) =>
             {
