@@ -13,16 +13,35 @@ namespace SourceGit.Views
     {
         public static Control CreateFromViewModels(object data)
         {
-            var dataTypeName = data.GetType().FullName;
-            if (string.IsNullOrEmpty(dataTypeName) || !dataTypeName.Contains(".ViewModels.", StringComparison.Ordinal))
-                return null;
+            if (data != null)
+            {
+                // 1. Compiled factory table. NativeAOT cannot resolve types by name
+                //    (Assembly.GetType(string) returns null even for fully rooted
+                //    assemblies), so this must be the primary resolution path.
+                var control = ViewFactory.Create(data);
+                if (control != null)
+                    return control;
 
-            var viewTypeName = dataTypeName.Replace(".ViewModels.", ".Views.");
-            var viewType = Type.GetType(viewTypeName);
-            if (viewType != null)
-                return Activator.CreateInstance(viewType) as Control;
+                // 2. Reflection fallback. Works on CoreCLR; under NativeAOT the lookup
+                //    below always fails, which is why the table above must stay complete.
+                var dataTypeName = data.GetType().FullName;
+                if (!string.IsNullOrEmpty(dataTypeName) && dataTypeName.Contains(".ViewModels.", StringComparison.Ordinal))
+                {
+                    var viewTypeName = dataTypeName.Replace(".ViewModels.", ".Views.");
+                    var viewType = typeof(ControlExtensions).Assembly.GetType(viewTypeName);
+                    if (viewType != null)
+                        return Activator.CreateInstance(viewType) as Control;
+                }
+            }
 
-            return null;
+            // 3. Never return null or throw: callers run this inside the Avalonia layout
+            //    pass, where an unhandled exception fail-fasts NativeAOT apps.
+            return new TextBlock()
+            {
+                Text = "Cannot resolve view for " + (data?.GetType().FullName ?? "<null>"),
+                Margin = new Thickness(16),
+                TextWrapping = TextWrapping.Wrap,
+            };
         }
 
         public static async Task CopyTextAsync(this Control control, string text)
@@ -101,7 +120,7 @@ namespace SourceGit.Views
         {
             var owner = TopLevel.GetTopLevel(control) as Window;
             if (owner == null)
-                return null;
+                return Task.CompletedTask;
 
             if (data is ChromelessWindow window)
                 return window.ShowDialog(owner);
@@ -113,7 +132,8 @@ namespace SourceGit.Views
                 return window.ShowDialog(owner);
             }
 
-            return null;
+            // Returning null here would make "await ShowDialogAsync(...)" throw NRE.
+            return Task.CompletedTask;
         }
     }
 }
