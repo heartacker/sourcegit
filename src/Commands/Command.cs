@@ -53,6 +53,7 @@ namespace SourceGit.Commands
             try
             {
                 proc.Start();
+                proc.StandardInput.Close();
 
                 // Not safe, please only use `CancellationToken` in readonly commands.
                 if (CancellationToken.CanBeCanceled)
@@ -205,6 +206,12 @@ namespace SourceGit.Commands
 
             if (redirect)
             {
+                // Always redirect stdin, too. When only stdout/stderr are redirected,
+                // .NET passes the parent's stdin handle to CreateProcess. If that handle
+                // is stale/invalid (e.g. left over from an AttachConsole/FreeConsole
+                // dance in Native.OS.TerminateProcess), every Process.Start fails with
+                // ERROR_INVALID_HANDLE until the process restarts.
+                start.RedirectStandardInput = true;
                 start.RedirectStandardOutput = true;
                 start.RedirectStandardError = true;
                 start.StandardOutputEncoding = Encoding.UTF8;

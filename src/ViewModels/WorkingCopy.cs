@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
@@ -816,18 +816,30 @@ namespace SourceGit.ViewModels
         {
             var oldType = _inProgressContext != null ? _inProgressContext.GetType() : null;
 
-            if (File.Exists(Path.Combine(_repo.GitDir, "CHERRY_PICK_HEAD")))
-                InProgressContext = new CherryPickInProgress(_repo);
-            else if (Directory.Exists(Path.Combine(_repo.GitDir, "rebase-merge")))
-                InProgressContext = new RebaseInProgress(_repo);
-            else if (Directory.Exists(Path.Combine(_repo.GitDir, "rebase-apply")) && File.Exists(Path.Combine(_repo.GitDir, "rebase-apply", "applying")))
-                InProgressContext = new AmInProgress(_repo);
-            else if (File.Exists(Path.Combine(_repo.GitDir, "REVERT_HEAD")))
-                InProgressContext = new RevertInProgress(_repo);
-            else if (File.Exists(Path.Combine(_repo.GitDir, "MERGE_HEAD")))
-                InProgressContext = new MergeInProgress(_repo);
-            else
+            // Git may finish or abort an operation (and delete its state files,
+            // e.g. the whole "rebase-merge" folder) between the existence checks
+            // below and the reads inside the context constructors. Treat that
+            // race as "no operation in progress" — the next working-copy refresh
+            // picks up whatever state follows — instead of crashing the app.
+            try
+            {
+                if (File.Exists(Path.Combine(_repo.GitDir, "CHERRY_PICK_HEAD")))
+                    InProgressContext = new CherryPickInProgress(_repo);
+                else if (Directory.Exists(Path.Combine(_repo.GitDir, "rebase-merge")))
+                    InProgressContext = new RebaseInProgress(_repo);
+                else if (Directory.Exists(Path.Combine(_repo.GitDir, "rebase-apply")) && File.Exists(Path.Combine(_repo.GitDir, "rebase-apply", "applying")))
+                    InProgressContext = new AmInProgress(_repo);
+                else if (File.Exists(Path.Combine(_repo.GitDir, "REVERT_HEAD")))
+                    InProgressContext = new RevertInProgress(_repo);
+                else if (File.Exists(Path.Combine(_repo.GitDir, "MERGE_HEAD")))
+                    InProgressContext = new MergeInProgress(_repo);
+                else
+                    InProgressContext = null;
+            }
+            catch (IOException)
+            {
                 InProgressContext = null;
+            }
 
             if (_inProgressContext == null)
             {
