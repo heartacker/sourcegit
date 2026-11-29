@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,12 +29,14 @@ namespace SourceGit.Commands
         {
             var outs = new List<Models.Change>();
 
+            // Declared outside `try` so the `using` disposal runs after the `finally`
+            // below has cleared `captured.Process` under the lock.
+            using var proc = new Process();
+            var captured = new CapturedProcess() { Process = proc };
+            var capturedLock = new object();
+
             try
             {
-                using var proc = new Process();
-                var captured = new CapturedProcess() { Process = proc };
-                var capturedLock = new object();
-
                 proc.StartInfo = CreateGitStartInfo(true);
                 proc.Start();
 
@@ -90,14 +92,22 @@ namespace SourceGit.Commands
                     }
                 }
 
-                lock (capturedLock)
-                {
-                    captured.Process = null;
-                }
             }
             catch
             {
                 // Ignore exceptions.
+            }
+            finally
+            {
+                // Must also run on the exception path: the cancellation callback fires
+                // synchronously from CancellationTokenSource.Cancel() on the caller's
+                // thread. If `captured.Process` still points at the `using`-disposed
+                // process, TerminateProcess ends up waiting on a closed Process and
+                // crashes with "No process is associated with this object."
+                lock (capturedLock)
+                {
+                    captured.Process = null;
+                }
             }
 
             return outs;

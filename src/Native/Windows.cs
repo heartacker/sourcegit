@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -38,6 +38,17 @@ namespace SourceGit.Native
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool FreeConsole();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GetStdHandle(int nStdHandle);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetStdHandle(int nStdHandle, IntPtr hHandle);
+
+        private const int STD_INPUT_HANDLE = -10;
+        private const int STD_OUTPUT_HANDLE = -11;
+        private const int STD_ERROR_HANDLE = -12;
+        private static readonly object _consoleLock = new();
 
         public void SetupApp(AppBuilder builder)
         {
@@ -231,25 +242,47 @@ namespace SourceGit.Native
             try
             {
                 var pid = proc.Id;
-                if (AttachConsole(pid))
-                {
-                    SetConsoleCtrlHandler(IntPtr.Zero, true);
-                    try
-                    {
-                        if (!GenerateConsoleCtrlEvent(0, 0))
-                            proc.Kill(true);
 
-                        proc.WaitForExit(2000);
-                    }
-                    finally
-                    {
-                        FreeConsole();
-                        SetConsoleCtrlHandler(IntPtr.Zero, false);
-                    }
-                }
-                else
+                // NOTE: AttachConsole REPLACES the standard handles of the calling process
+                // with handles of the target console, and FreeConsole does NOT restore them.
+                // Once that console is destroyed, the stale handles make every subsequent
+                // Process.Start in this process fail with ERROR_INVALID_HANDLE (as long as
+                // the child inherits a non-redirected standard handle). So the original
+                // handles must be saved and restored around the attach/free dance.
+                IntPtr stdIn;
+                IntPtr stdOut;
+                IntPtr stdErr;
+
+                lock (_consoleLock)
                 {
-                    proc.Kill(true);
+                    stdIn = GetStdHandle(STD_INPUT_HANDLE);
+                    stdOut = GetStdHandle(STD_OUTPUT_HANDLE);
+                    stdErr = GetStdHandle(STD_ERROR_HANDLE);
+
+                    if (AttachConsole(pid))
+                    {
+                        SetConsoleCtrlHandler(IntPtr.Zero, true);
+                        try
+                        {
+                            if (!GenerateConsoleCtrlEvent(0, 0))
+                                proc.Kill(true);
+
+                            proc.WaitForExit(2000);
+                        }
+                        finally
+                        {
+                            FreeConsole();
+                            SetConsoleCtrlHandler(IntPtr.Zero, false);
+                        }
+                    }
+                    else
+                    {
+                        proc.Kill(true);
+                    }
+
+                    SetStdHandle(STD_INPUT_HANDLE, stdIn);
+                    SetStdHandle(STD_OUTPUT_HANDLE, stdOut);
+                    SetStdHandle(STD_ERROR_HANDLE, stdErr);
                 }
             }
             catch
