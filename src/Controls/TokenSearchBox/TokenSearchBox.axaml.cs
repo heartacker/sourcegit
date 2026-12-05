@@ -2399,7 +2399,7 @@ namespace SourceGit.Controls
         private void UpdateClearButtonVisibility()
         {
             if (_clearButton != null)
-                _clearButton.IsVisible = !string.IsNullOrEmpty(Text) || SelectedTokens.Count > 0;
+                _clearButton.IsVisible = !string.IsNullOrEmpty(Text) || SelectedTokens?.Count > 0;
         }
         #endregion
     }
