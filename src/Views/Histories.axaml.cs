@@ -949,7 +949,8 @@ namespace SourceGit.Views
             else if (selected.Count == 1)
             {
                 var menu = CreateContextMenuForSingleCommit(repo, commits[0]);
-                menu.Open(CommitListContainer);
+                if (menu != null)
+                    menu.Open(CommitListContainer);
             }
 
             e.Handled = true;
