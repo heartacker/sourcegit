@@ -107,6 +107,7 @@ namespace SourceGit.ViewModels
                 if (SetProperty(ref _selectedViewIndex, value))
                 {
                     OnPropertyChanged(nameof(IsHistoriesVisible));
+                    OnPropertyChanged(nameof(IsDashboardVisible));
                     OnPropertyChanged(nameof(IsWorkingCopyVisible));
                     OnPropertyChanged(nameof(IsStashesVisible));
                 }
