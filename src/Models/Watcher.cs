@@ -143,6 +143,89 @@ namespace SourceGit.Models
             Interlocked.Exchange(ref _updateSubmodules, 0);
         }
 
+        public void SyncExternalWorktrees(List<string> paths)
+        {
+            var desired = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (paths != null)
+            {
+                foreach (var path in paths)
+                {
+                    if (string.IsNullOrEmpty(path))
+                        continue;
+
+                    try
+                    {
+                        desired.Add(new DirectoryInfo(path).FullName);
+                    }
+                    catch
+                    {
+                        // Ignore invalid paths. The worktree may have just been removed.
+                    }
+                }
+            }
+
+            for (int i = _externalWorktreeWatchers.Count - 1; i >= 0; i--)
+            {
+                var ew = _externalWorktreeWatchers[i];
+                if (!desired.Contains(ew.Path))
+                {
+                    _externalWorktreeWatchers.RemoveAt(i);
+                    ew.EnableRaisingEvents = false;
+                    ew.Dispose();
+                }
+            }
+
+            foreach (var path in desired)
+            {
+                var existed = false;
+                foreach (var ew in _externalWorktreeWatchers)
+                {
+                    if (ew.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
+                    {
+                        existed = true;
+                        break;
+                    }
+                }
+
+                if (existed)
+                    continue;
+
+                try
+                {
+                    var fw = new FileSystemWatcher();
+                    fw.Path = path;
+                    fw.Filter = "*";
+                    fw.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.DirectoryName | NotifyFilters.FileName;
+                    fw.IncludeSubdirectories = true;
+                    fw.Created += OnExternalWorktreeChanged;
+                    fw.Renamed += OnExternalWorktreeChanged;
+                    fw.Changed += OnExternalWorktreeChanged;
+                    fw.Deleted += OnExternalWorktreeChanged;
+                    fw.Error += OnWatcherError;
+                    fw.EnableRaisingEvents = false;
+                    _externalWorktreeWatchers.Add(fw);
+                }
+                catch
+                {
+                    // Ignore exceptions. The worktree folder may not exist anymore.
+                }
+            }
+
+            // Starts filesystem watchers in another thread to avoid UI blocking
+            Task.Run(() =>
+            {
+                try
+                {
+                    foreach (var watcher in _externalWorktreeWatchers)
+                        watcher.EnableRaisingEvents = true;
+                }
+                catch
+                {
+                    // Ignore exceptions. This may occur while `Dispose` is called.
+                }
+            });
+        }
+
         public void Dispose()
         {
             foreach (var watcher in _watchers)
@@ -152,6 +235,14 @@ namespace SourceGit.Models
             }
 
             _watchers.Clear();
+
+            foreach (var watcher in _externalWorktreeWatchers)
+            {
+                watcher.EnableRaisingEvents = false;
+                watcher.Dispose();
+            }
+
+            _externalWorktreeWatchers.Clear();
             _timer.Dispose();
             _timer = null;
         }
@@ -182,6 +273,15 @@ namespace SourceGit.Models
                 {
                     Interlocked.CompareExchange(ref _updateBranch, oldUpdateBranch, -1);
                 }
+            }
+
+            var oldUpdateWorktreeStatus = Interlocked.Exchange(ref _updateWorktreeStatus, -1);
+            if (oldUpdateWorktreeStatus > 0)
+            {
+                if (now > oldUpdateWorktreeStatus)
+                    _repo.RefreshWorktreeStatuses();
+                else
+                    Interlocked.CompareExchange(ref _updateWorktreeStatus, oldUpdateWorktreeStatus, -1);
             }
 
             if (refreshWC)
@@ -335,6 +435,14 @@ namespace SourceGit.Models
             }
         }
 
+        private void OnExternalWorktreeChanged(object o, FileSystemEventArgs e)
+        {
+            // Any file activity inside a linked worktree (which is NOT the working
+            // copy of this repository instance) may change its uncommitted state.
+            var desired = DateTime.Now.AddSeconds(1).ToFileTime();
+            Interlocked.Exchange(ref _updateWorktreeStatus, desired);
+        }
+
         private void HandleGitDirFileChanged(string name)
         {
             if (name.Contains("fsmonitor--daemon/", StringComparison.Ordinal) ||
@@ -373,6 +481,12 @@ namespace SourceGit.Models
                 (name.StartsWith("worktrees/", StringComparison.Ordinal) && name.EndsWith("/HEAD", StringComparison.Ordinal)))
             {
                 Interlocked.Exchange(ref _updateBranch, DateTime.Now.AddSeconds(.5).ToFileTime());
+            }
+            else if (name.StartsWith("worktrees/", StringComparison.Ordinal) && name.EndsWith("/index", StringComparison.Ordinal))
+            {
+                // Staged changes in a linked worktree update its own index file under
+                // `$GIT_COMMON_DIR/worktrees/<id>/index`.
+                Interlocked.Exchange(ref _updateWorktreeStatus, DateTime.Now.AddSeconds(.5).ToFileTime());
             }
             else if (name.Equals("packed-refs", StringComparison.Ordinal))
             {
@@ -430,11 +544,13 @@ namespace SourceGit.Models
         private readonly IRepository _repo;
         private readonly string _root;
         private List<FileSystemWatcher> _watchers;
+        private readonly List<FileSystemWatcher> _externalWorktreeWatchers = new();
         private Timer _timer;
 
         private long _lockCount;
         private long _updateWC;
         private long _updateBranch;
+        private long _updateWorktreeStatus;
         private long _updateSubmodules;
         private long _updateStashes;
         private long _updateTags;

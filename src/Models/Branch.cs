@@ -25,6 +25,7 @@ namespace SourceGit.Models
         public string WorktreePath { get; set; }
 
         public bool HasWorktree => !IsCurrent && !string.IsNullOrEmpty(WorktreePath);
+        public bool IsWorktreeDirty { get; set; } = false;
         public string FriendlyName => IsLocal ? Name : $"{Remote}/{Name}";
         public bool IsTrackStatusVisible => Ahead.Count > 0 || Behind.Count > 0;
 

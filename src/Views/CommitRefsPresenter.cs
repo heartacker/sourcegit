@@ -26,6 +26,7 @@ namespace SourceGit.Views
             _branch = LoadIcon("Icons.Branch");
             _remote = LoadIcon("Icons.Remote");
             _tag = LoadIcon("Icons.Tag");
+            _worktree = LoadIcon("Icons.Worktree");
         }
 
         public Geometry GetIcon(Models.DecoratorType type)
@@ -40,6 +41,8 @@ namespace SourceGit.Views
                 _ => null,
             };
         }
+
+        public Geometry Worktree => _worktree;
 
         private Geometry LoadIcon(string resourceKey)
         {
@@ -62,6 +65,7 @@ namespace SourceGit.Views
         private Geometry _branch = null;
         private Geometry _remote = null;
         private Geometry _tag = null;
+        private Geometry _worktree = null;
     }
 
     public class CommitRefsPresenter : Control
@@ -73,6 +77,8 @@ namespace SourceGit.Views
             public Models.Decorator Decorator { get; set; } = null;
             public bool IsHead { get; set; } = false;
             public bool IsTracked { get; set; } = false;
+            public bool HasWorktree { get; set; } = false;
+            public bool IsWorktreeDirty { get; set; } = false;
             public double Width { get; set; } = 0;
             public Rect Bounds { get; set; } = new Rect();
         }
@@ -90,15 +96,18 @@ namespace SourceGit.Views
 
         // --- Performance Cache ---
         private static readonly Dictionary<Models.DecoratorType, Geometry> ICON_CACHE = new();
+        private static Geometry WORKTREE_ICON = null;
         private static void EnsureIcons()
         {
             if (ICON_CACHE.Count > 0)
                 return;
+
             ICON_CACHE[Models.DecoratorType.CurrentBranchHead] = CommitRefsIconCache.Instance.GetIcon(Models.DecoratorType.CurrentBranchHead);
             ICON_CACHE[Models.DecoratorType.CurrentCommitHead] = CommitRefsIconCache.Instance.GetIcon(Models.DecoratorType.CurrentCommitHead);
             ICON_CACHE[Models.DecoratorType.RemoteBranchHead] = CommitRefsIconCache.Instance.GetIcon(Models.DecoratorType.RemoteBranchHead);
             ICON_CACHE[Models.DecoratorType.Tag] = CommitRefsIconCache.Instance.GetIcon(Models.DecoratorType.Tag);
             ICON_CACHE[Models.DecoratorType.LocalBranchHead] = CommitRefsIconCache.Instance.GetIcon(Models.DecoratorType.LocalBranchHead);
+            WORKTREE_ICON = CommitRefsIconCache.Instance.Worktree;
         }
 
         private FormattedText _pipeText;
@@ -225,6 +234,15 @@ namespace SourceGit.Views
         {
             get => GetValue(DecoratorDisplayModeProperty);
             set => SetValue(DecoratorDisplayModeProperty, value);
+        }
+
+        public static readonly StyledProperty<int> WorktreeStatusVersionProperty =
+            AvaloniaProperty.Register<CommitRefsPresenter, int>(nameof(WorktreeStatusVersion));
+
+        public int WorktreeStatusVersion
+        {
+            get => GetValue(WorktreeStatusVersionProperty);
+            set => SetValue(WorktreeStatusVersionProperty, value);
         }
 
         public Models.Decorator DecoratorAt(Point point)
@@ -411,7 +429,8 @@ namespace SourceGit.Views
                 change.Property == ShowTagsProperty ||
                 change.Property == BranchesProperty ||
                 change.Property == HasSingleRemoteProperty ||
-                change.Property == DecoratorDisplayModeProperty)
+                change.Property == DecoratorDisplayModeProperty ||
+                change.Property == WorktreeStatusVersionProperty)
                 InvalidateMeasure();
         }
 
@@ -422,10 +441,17 @@ namespace SourceGit.Views
             {
                 using (context.PushTransform(Matrix.CreateTranslation(x + 3, y + 3)))
                     context.DrawGeometry(fg, null, icon);
+
+                // A local branch checked out in another worktree replaces its leading
+                // icon with the worktree glyph; a gray badge dot on that icon marks
+                // uncommitted changes in the worktree.
+                if (item.HasWorktree && item.IsWorktreeDirty)
+                    context.DrawEllipse(Brushes.Gray, null, new Point(x + 13, y + 12), 2.5, 2.5);
             }
 
             double labelX = x + (item.IsHead ? 16 : 20);
             context.DrawText(item.Label, new Point(labelX, y + 8.0 - item.Label.Height * 0.5));
+
             item.Bounds = new Rect(x, y, item.Width, 16);
             x += item.Width;
         }
@@ -477,6 +503,7 @@ namespace SourceGit.Views
             var normalBG = UseGraphColor ? Models.CommitGraph.GetPen(commit.Color).Brush : Brushes.Gray;
             var labelSize = FontSize;
             var requiredHeight = 16.0;
+            var branchLookup = GetBranchLookup(Branches);
 
             if (!UseCompactBranchNames)
             {
@@ -489,7 +516,7 @@ namespace SourceGit.Views
                     if (decorator.Type == Models.DecoratorType.Tag)
                         pill.Brush = Brushes.Gray;
 
-                    var item = CreateRenderItem(decorator, typeface, typefaceBold, labelSize, fg, false, false);
+                    var item = CreateRenderItem(decorator, typeface, typefaceBold, labelSize, fg, false, false, false, branchLookup);
                     pill.Other = item;
                     pill.Width = item.Width;
                     _pills.Add(pill);
@@ -525,8 +552,6 @@ namespace SourceGit.Views
             var neqWidth = _neqText.Width + 4;
             // -------------------------------------------------
 
-            var branches = Branches;
-            var branchLookup = GetBranchLookup(branches);
             var processed = new HashSet<Models.Decorator>();
 
             // Avoid LINQ categorization to reduce heap pressure
@@ -585,7 +610,7 @@ namespace SourceGit.Views
                 {
                     if (i > 0)
                         w += pipeWidth;
-                    var lItem = CreateRenderItem(trackers[i], typeface, typefaceBold, labelSize, fg);
+                    var lItem = CreateRenderItem(trackers[i], typeface, typefaceBold, labelSize, fg, branchLookup: branchLookup);
                     pill.Locals.Add(lItem);
                     processed.Add(trackers[i]);
                     w += lItem.Width;
@@ -652,7 +677,7 @@ namespace SourceGit.Views
                     continue;
 
                 var pill = new Pill { Brush = normalBG };
-                var lItem = CreateRenderItem(l, typeface, typefaceBold, labelSize, fg);
+                var lItem = CreateRenderItem(l, typeface, typefaceBold, labelSize, fg, branchLookup: branchLookup);
                 pill.Locals.Add(lItem);
                 processed.Add(l);
                 double w = lItem.Width;
@@ -795,7 +820,7 @@ namespace SourceGit.Views
             return new Size(requiredWidth, requiredHeight);
         }
 
-        private DecoratorRenderItem CreateRenderItem(Models.Decorator decorator, Typeface typeface, Typeface typefaceBold, double labelSize, IBrush fg, bool forceBold = false, bool stripSuffix = false, bool hideNameForSingleRemote = false)
+        private DecoratorRenderItem CreateRenderItem(Models.Decorator decorator, Typeface typeface, Typeface typefaceBold, double labelSize, IBrush fg, bool forceBold = false, bool stripSuffix = false, bool hideNameForSingleRemote = false, Dictionary<string, Models.Branch> branchLookup = null)
         {
             var isHead = decorator.Type is Models.DecoratorType.CurrentBranchHead or Models.DecoratorType.CurrentCommitHead;
             var useBold = isHead || forceBold;
@@ -842,12 +867,25 @@ namespace SourceGit.Views
                 label.SetFontSize(labelSize + 1, 0, slashIdx);
             }
 
+            var hasWorktree = false;
+            var isWorktreeDirty = false;
+            if (branchLookup != null &&
+                decorator.Type == Models.DecoratorType.LocalBranchHead &&
+                branchLookup.TryGetValue(decorator.Name, out var worktreeBranch) &&
+                worktreeBranch.HasWorktree)
+            {
+                hasWorktree = true;
+                isWorktreeDirty = worktreeBranch.IsWorktreeDirty;
+            }
+
             return new DecoratorRenderItem
             {
-                Icon = ICON_CACHE[decorator.Type],
+                Icon = hasWorktree ? WORKTREE_ICON : ICON_CACHE[decorator.Type],
                 Label = label,
                 Decorator = decorator,
                 IsHead = isHead,
+                HasWorktree = hasWorktree,
+                IsWorktreeDirty = isWorktreeDirty,
                 Width = 16 + (isHead ? 0 : 4) + label.Width + 4
             };
         }

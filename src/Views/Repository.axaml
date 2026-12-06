@@ -566,7 +566,7 @@
                               <TextBlock FontWeight="Bold" Margin="8,0,0,0" Text="{Binding Name, Mode=OneWay}"/>
                             </StackPanel>
 
-                            <Grid RowDefinitions="24,24,24" ColumnDefinitions="Auto,16,Auto,Auto" Margin="0,8,0,0">
+                            <Grid RowDefinitions="24,24,24,Auto" ColumnDefinitions="Auto,16,Auto,Auto" Margin="0,8,0,0">
                               <TextBlock Grid.Row="0" Grid.Column="0"
                                          Classes="info_label"
                                          HorizontalAlignment="Left" VerticalAlignment="Center"
@@ -601,10 +601,27 @@
                               <TextBlock Grid.Row="2" Grid.Column="3"
                                          Margin="6,0,0,0"
                                          Text="{Binding Head, Mode=OneWay, Converter={x:Static c:StringConverters.ToShortSHA}}"/>
+
+                              <TextBlock Grid.Row="3" Grid.Column="0"
+                                         Classes="info_label"
+                                         HorizontalAlignment="Left" VerticalAlignment="Center"
+                                         Text="{DynamicResource Text.DirtyState.HasLocalChanges}"
+                                         IsVisible="{Binding HasUncommittedChanges, Mode=OneWay}"/>
+                              <Ellipse Grid.Row="3" Grid.Column="2"
+                                       Width="7" Height="7"
+                                       Margin="2,0,0,0"
+                                       VerticalAlignment="Center"
+                                       Fill="Gray"
+                                       IsVisible="{Binding HasUncommittedChanges, Mode=OneWay}"/>
+                              <TextBlock Grid.Row="3" Grid.Column="3"
+                                         Margin="6,0,0,0"
+                                         VerticalAlignment="Center"
+                                         Text="{Binding UncommittedCount, Mode=OneWay}"
+                                         IsVisible="{Binding HasUncommittedChanges, Mode=OneWay}"/>
                             </Grid>
                           </StackPanel>
                         </ToolTip.Tip>
-                        <Grid ColumnDefinitions="9,Auto,Auto,*,22" VerticalAlignment="Center">
+                        <Grid ColumnDefinitions="9,Auto,Auto,*,Auto,22" VerticalAlignment="Center">
                           <v:WorktreeDepthIcon Grid.Column="1" Brush="{DynamicResource Brush.Border1}"/>
                           <v:WorktreeIcon Grid.Column="2"
                                           Width="10" Height="10"
@@ -618,7 +635,13 @@
                                  Foreground="{DynamicResource Brush.FG1}"/>
                             <Run Text="{Binding DisplayPath, Mode=OneWay}"/>
                           </TextBlock>
-                          <Path Grid.Column="4"
+                          <Ellipse Grid.Column="4"
+                                   Width="7" Height="7"
+                                   Margin="6,0,0,0"
+                                   VerticalAlignment="Center"
+                                   Fill="Gray"
+                                   IsVisible="{Binding HasUncommittedChanges, Mode=OneWay}"/>
+                          <Path Grid.Column="5"
                                 Width="10" Height="10"
                                 Margin="4,0,0,0"
                                 Data="{StaticResource Icons.Lock}"
@@ -884,6 +907,7 @@
                                DataContext="{Binding Histories, Mode=OneWay}"
                                CurrentBranch="{Binding CurrentBranch, Mode=OneWay}"
                                Branches="{Binding Repo.Branches, Mode=OneWay}"
+                               WorktreeStatusVersion="{Binding Repo.WorktreeStatusVersion, Mode=OneWay}"
                                Bisect="{Binding Bisect, Mode=OneWay}"
                                HasSingleRemote="{Binding HasSingleRemote, Mode=OneWay}"
                                IssueTrackers="{Binding IssueTrackers, Mode=OneWay}"

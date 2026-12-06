@@ -6,6 +6,7 @@
 
         void RefreshBranches();
         void RefreshWorktrees();
+        void RefreshWorktreeStatuses();
         void RefreshTags();
         void RefreshCommits();
         void RefreshSubmodules();
