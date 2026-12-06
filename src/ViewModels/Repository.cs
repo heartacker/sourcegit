@@ -284,6 +284,12 @@ namespace SourceGit.ViewModels
             private set => SetProperty(ref _worktrees, value);
         }
 
+        public int WorktreeStatusVersion
+        {
+            get => _worktreeStatusVersion;
+            private set => SetProperty(ref _worktreeStatusVersion, value);
+        }
+
         public List<Models.Tag> Tags
         {
             get => _tags;
@@ -679,6 +685,8 @@ namespace SourceGit.ViewModels
                 _cancellationRefreshCommits.Cancel();
             if (_cancellationRefreshStashes is { IsCancellationRequested: false })
                 _cancellationRefreshStashes.Cancel();
+            if (_cancellationRefreshWorktreeStatuses is { IsCancellationRequested: false })
+                _cancellationRefreshWorktreeStatuses.Cancel();
 
             _watcher?.Dispose();
             _autoFetchTimer.Dispose();
@@ -1076,6 +1084,7 @@ namespace SourceGit.ViewModels
                 Remote = b.Remote,
                 IsUpstreamGone = b.IsUpstreamGone,
                 WorktreePath = b.WorktreePath,
+                IsWorktreeDirty = b.IsWorktreeDirty,
             };
 
             _branches.Remove(b);
@@ -1535,8 +1544,97 @@ namespace SourceGit.ViewModels
             {
                 var worktrees = await new Commands.Worktree(FullPath).ReadAllAsync().ConfigureAwait(false);
                 var cleaned = Worktree.Build(FullPath, worktrees);
-                Dispatcher.UIThread.Post(() => Worktrees = cleaned);
+
+                var externalPaths = new List<string>();
+                foreach (var wt in cleaned)
+                {
+                    if (!wt.IsCurrent && !wt.Backend.IsBare)
+                        externalPaths.Add(wt.FullPath);
+                }
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    Worktrees = cleaned;
+                    _watcher?.SyncExternalWorktrees(externalPaths);
+                });
+
+                StartWorktreeStatusQuery(cleaned);
             });
+        }
+
+        public void RefreshWorktreeStatuses()
+        {
+            if (IsBare)
+                return;
+
+            StartWorktreeStatusQuery(_worktrees);
+        }
+
+        private void StartWorktreeStatusQuery(List<Worktree> targets)
+        {
+            if (targets is not { Count: > 0 })
+                return;
+
+            if (_cancellationRefreshWorktreeStatuses is { IsCancellationRequested: false })
+                _cancellationRefreshWorktreeStatuses.Cancel();
+
+            _cancellationRefreshWorktreeStatuses = new CancellationTokenSource();
+            var token = _cancellationRefreshWorktreeStatuses.Token;
+
+            Task.Run(async () =>
+            {
+                // Query one worktree at a time so that a bunch of linked worktrees
+                // won't spawn a bunch of concurrent `git status` processes.
+                foreach (var wt in targets)
+                {
+                    if (token.IsCancellationRequested)
+                        return;
+
+                    if (wt.IsCurrent || wt.Backend.IsBare)
+                        continue;
+
+                    var changes = await new Commands.QueryLocalChanges(wt.FullPath, true, true)
+                        .WithCancellation(token)
+                        .GetResultAsync()
+                        .ConfigureAwait(false);
+
+                    var count = changes.Count;
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (token.IsCancellationRequested)
+                            return;
+
+                        wt.SetUncommittedCount(count);
+                        SyncWorktreeStatusToBranches();
+                    });
+                }
+            }, token);
+        }
+
+        private void SyncWorktreeStatusToBranches()
+        {
+            var changed = false;
+            foreach (var b in _branches)
+            {
+                if (b.IsLocal && b.HasWorktree)
+                {
+                    var wt = _worktrees.Find(x => x.IsAttachedTo(b));
+                    var dirty = wt != null && wt.HasUncommittedChanges;
+                    if (b.IsWorktreeDirty != dirty)
+                    {
+                        b.IsWorktreeDirty = dirty;
+                        changed = true;
+                    }
+                }
+                else if (b.IsWorktreeDirty)
+                {
+                    b.IsWorktreeDirty = false;
+                    changed = true;
+                }
+            }
+
+            if (changed)
+                WorktreeStatusVersion++;
         }
 
         public void RefreshTags()
@@ -1815,6 +1913,9 @@ namespace SourceGit.ViewModels
                     LocalChangesCount = changes.Count;
                     OnPropertyChanged(nameof(InProgressContext));
                     GetOwnerPage()?.ChangeDirtyState(Models.DirtyState.HasLocalChanges, changes.Count == 0);
+
+                    var currentWorktree = _worktrees.Find(x => x.IsCurrent);
+                    currentWorktree?.SetUncommittedCount(changes.Count);
                 });
             }, token);
         }
@@ -2655,6 +2756,7 @@ namespace SourceGit.ViewModels
         private bool _hasPinnedBranches = false;
         private List<BranchTreeNode> _remoteBranchTrees = [];
         private List<Worktree> _worktrees = [];
+        private int _worktreeStatusVersion = 0;
         private List<Models.Tag> _tags = [];
         private object _visibleTags = null;
         private List<Models.Submodule> _submodules = [];
@@ -2673,5 +2775,6 @@ namespace SourceGit.ViewModels
         private CancellationTokenSource _cancellationRefreshWorkingCopyChanges = null;
         private CancellationTokenSource _cancellationRefreshCommits = null;
         private CancellationTokenSource _cancellationRefreshStashes = null;
+        private CancellationTokenSource _cancellationRefreshWorktreeStatuses = null;
     }
 }

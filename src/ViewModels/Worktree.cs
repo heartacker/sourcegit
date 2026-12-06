@@ -21,6 +21,18 @@ namespace SourceGit.ViewModels
             set => SetProperty(ref _isLocked, value);
         }
 
+        public bool HasUncommittedChanges
+        {
+            get => _hasUncommittedChanges;
+            private set => SetProperty(ref _hasUncommittedChanges, value);
+        }
+
+        public int UncommittedCount
+        {
+            get => _uncommittedCount;
+            private set => SetProperty(ref _uncommittedCount, value);
+        }
+
         public string FullPath => Backend.FullPath;
         public string Head => Backend.Head;
 
@@ -58,6 +70,12 @@ namespace SourceGit.ViewModels
             var wtDir = new DirectoryInfo(Backend.FullPath);
             var test = new DirectoryInfo(branch.WorktreePath);
             return test.FullName.Equals(wtDir.FullName, StringComparison.Ordinal);
+        }
+
+        public void SetUncommittedCount(int count)
+        {
+            UncommittedCount = count;
+            HasUncommittedChanges = count > 0;
         }
 
         private bool IsCurrentWorktree(DirectoryInfo repo, Models.Worktree wt)
@@ -108,5 +126,7 @@ namespace SourceGit.ViewModels
         }
 
         private bool _isLocked = false;
+        private bool _hasUncommittedChanges = false;
+        private int _uncommittedCount = 0;
     }
 }

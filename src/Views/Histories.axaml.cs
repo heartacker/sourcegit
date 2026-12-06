@@ -319,6 +319,15 @@ namespace SourceGit.Views
             set => SetValue(BranchesProperty, value);
         }
 
+        public static readonly StyledProperty<int> WorktreeStatusVersionProperty =
+            AvaloniaProperty.Register<Histories, int>(nameof(WorktreeStatusVersion));
+
+        public int WorktreeStatusVersion
+        {
+            get => GetValue(WorktreeStatusVersionProperty);
+            set => SetValue(WorktreeStatusVersionProperty, value);
+        }
+
         public static readonly DirectProperty<Histories, Models.Bisect> BisectProperty =
             AvaloniaProperty.RegisterDirect<Histories, Models.Bisect>(
                 nameof(Bisect),
