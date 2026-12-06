@@ -130,6 +130,7 @@
                                            Background="{DynamicResource Brush.Contents}"
                                            Foreground="{DynamicResource Brush.FG1}"
                                            Branches="{Binding #ThisControl.Branches}"
+                                           WorktreeStatusVersion="{Binding #ThisControl.WorktreeStatusVersion}"
                                            DecoratorDisplayMode="{Binding Source={x:Static vm:Preferences.Instance}, Path=DecoratorDisplayMode}"
                                            FontSize="12"
                                            VerticalAlignment="Center"
