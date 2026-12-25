@@ -166,7 +166,7 @@
                 HorizontalAlignment="Stretch" VerticalAlignment="Center"
                 HorizontalContentAlignment="Left"
                 BorderBrush="{DynamicResource Brush.Border2}"
-                ItemsSource="{ReflectionBinding CommitSearchMethodLabels, Source={x:Static vm:Preferences.Instance}}"
+                ItemsSource="{Binding Source={x:Static vm:Preferences.Instance}, Path=CommitSearchMethodLabels}"
                 SelectedIndex="{Binding Method, Mode=TwoWay}">
         <ComboBox.ItemTemplate>
           <DataTemplate x:DataType="vm:LocalizedText">
